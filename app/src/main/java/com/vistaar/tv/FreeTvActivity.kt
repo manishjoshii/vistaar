@@ -113,6 +113,9 @@ open class FreeTvActivity : Activity() {
 
     override fun onPause() { super.onPause(); Catalog.onChange = null; pp.release() }
 
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() { confirmExit() }
+
     private fun play(ch: Channel) { startActivity(Intent(this, PlayerActivity::class.java).putExtra("id", ch.id).putExtra("hd", hdOnly)) }
 
     private fun refresh() {
@@ -124,7 +127,14 @@ open class FreeTvActivity : Activity() {
         if (cats.none { it.name == cat }) cat = null
         val newList = if (cat == null) all else all.filter { catOf(it) == cat }
         val firstFill = channels.isEmpty() && newList.isNotEmpty()
-        if (newList != channels) { channels = newList; chList.adapter?.notifyDataSetChanged() }
+        if (newList != channels) { 
+            val old = channels; channels = newList
+            if (old.size == newList.size && old == newList) {
+                // Do nothing if structurally identical
+            } else {
+                chList.adapter?.notifyDataSetChanged() 
+            }
+        }
         empty.text = when {
             Free.loading || Catalog.scanning && hdOnly -> "Loading channels…"
             Free.error != null -> "Couldn't load the free channels (${Free.error}). Check your connection, then press the refresh button."
