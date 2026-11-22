@@ -66,6 +66,9 @@ class GuideActivity : Activity() {
 
     override fun onPause() { super.onPause(); Catalog.onChange = null }
 
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() { confirmExit() }
+
     private fun refresh() {
         val l = Catalog.playableChannels()
         if (l != channels) {
