@@ -54,6 +54,55 @@ class SettingsActivity : Activity() {
         catch (e: Exception) { updateState = "No browser on this TV: $url"; render() } // TVs often have none; show the address instead
     }
 
+    private fun exportSettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE, android.Manifest.permission.READ_EXTERNAL_STORAGE), 101)
+            return
+        }
+        try {
+            val favs = Store.prefs.getString("favs", "") ?: ""
+            val json = "{\"favs\":\"$favs\"}"
+            val downloads = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)
+            downloads.mkdirs()
+            val file = java.io.File(downloads, "vistaar_backup.json")
+            file.writeText(json)
+            android.widget.Toast.makeText(this, "Exported to Downloads/vistaar_backup.json", android.widget.Toast.LENGTH_LONG).show()
+        } catch (e: Exception) {
+            android.widget.Toast.makeText(this, "Failed to export: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun importSettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE, android.Manifest.permission.READ_EXTERNAL_STORAGE), 102)
+            return
+        }
+        try {
+            val downloads = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)
+            val file = java.io.File(downloads, "vistaar_backup.json")
+            if (!file.exists()) {
+                android.widget.Toast.makeText(this, "No backup found in Downloads folder", android.widget.Toast.LENGTH_LONG).show()
+                return
+            }
+            val json = file.readText()
+            val favs = org.json.JSONObject(json).optString("favs", "")
+            Store.prefs.edit().putString("favs", favs).apply()
+            Catalog.reset()
+            android.widget.Toast.makeText(this, "Imported favorites successfully", android.widget.Toast.LENGTH_LONG).show()
+        } catch (e: Exception) {
+            android.widget.Toast.makeText(this, "Failed to import: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        if (grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            if (requestCode == 101) exportSettings()
+            if (requestCode == 102) importSettings()
+        } else {
+            android.widget.Toast.makeText(this, "Storage permission required for backup", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
     @Suppress("DEPRECATION")
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
@@ -70,7 +119,9 @@ class SettingsActivity : Activity() {
                 Row("Languages", "Only channels in these languages are listed", langSummary(), 1) { startActivity(Intent(this, LanguageActivity::class.java)) },
                 Row("Free TV playlist", "Choose a country or paste any M3U link", playlistName(), 1) { startActivity(Intent(this, PlaylistActivity::class.java)) },
                 Row("Clear favourites", "Remove every saved channel", "${Catalog.favCount()} saved", 1) { Catalog.clearFavs(); render() },
-                Row("Clear recently watched", "Resets Home and the remembered audio language of each channel", "", 1) { Catalog.clearRecents(); Store.clearAudioPrefs(); render() }) },
+                Row("Clear recently watched", "Resets Home and the remembered audio language of each channel", "", 1) { Catalog.clearRecents(); Store.clearAudioPrefs(); render() },
+                Row("Export settings", "Saves favorites to Downloads folder", "", 1) { exportSettings() },
+                Row("Import settings", "Loads favorites from Downloads folder", "", 1) { importSettings() }) },
             Cat("Account", R.drawable.ic_logout, if (jio) "Manage the account this TV is signed in to." else "You are using the free channels only.") { listOfNotNull(
                 if (jio) Row("Sign out", "Frees this TV on your Jio account and lets you use a different number", signOutState, 1, destructive = true) { signOut() }
                 else Row("Sign in to Jio", "Add your Jio channels, guide and HD", "", 1) { startActivity(Intent(this, LoginActivity::class.java).putExtra("add", true)) },
@@ -87,8 +138,8 @@ class SettingsActivity : Activity() {
         val back = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL; focusSkin(px(26), N.SURFACE, 1.04f); setPadding(px(16), 0, px(22), 0)
             addView(icon(R.drawable.ic_left, 20, N.TEXT2, "p"), LinearLayout.LayoutParams(px(20), px(20)))
-            addView(txt("Home", 20, N.TEXT2, 500, tag = "p"), LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(8) })
-            setOnClickListener { goTo(HomeActivity::class.java) }
+            addView(txt("Favourites", 20, N.TEXT2, 500, tag = "p"), LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(8) })
+            setOnClickListener { goTo(FavoritesActivity::class.java) }
         }
         navBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; noClip() }
         title = txt("", 36, N.TEXT, 600); intro = txt("", 22, N.MUTED).apply { setLineSpacing(0f, 1.25f) }
@@ -112,6 +163,9 @@ class SettingsActivity : Activity() {
 
     override fun onResume() { super.onResume(); if (Store.hasAccess) { Catalog.onChange = { render() }; Catalog.start(false); render() } }
     override fun onPause() { super.onPause(); Catalog.onChange = null }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() { goTo(FavoritesActivity::class.java) }
 
     private fun render(focusNav: Boolean = false) {
         if (!::cats.isInitialized) return
