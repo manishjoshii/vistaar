@@ -340,7 +340,17 @@ class StripAdapter(
     class VH(val v: View, val bind: (Channel) -> Unit) : RecyclerView.ViewHolder(v)
     var items: List<Channel> = emptyList(); private set
 
-    fun submit(l: List<Channel>) { if (l != items) { items = l; notifyDataSetChanged() } }
+    fun submit(l: List<Channel>) {
+        if (l != items) {
+            val old = items
+            if (old.size == l.size && old == l) {
+                items = l
+                return
+            }
+            items = l
+            notifyDataSetChanged()
+        }
+    }
     override fun getItemCount() = items.size
 
     override fun onCreateViewHolder(parent: ViewGroup, t: Int): VH =
@@ -376,7 +386,15 @@ class GridAdapter(
 ) : RecyclerView.Adapter<StripAdapter.VH>() {
     var items: List<Channel> = emptyList(); private set
     var editing = false
-    fun submit(l: List<Channel>) { items = l; notifyDataSetChanged() }
+    fun submit(l: List<Channel>) {
+        val old = items
+        if (old.size == l.size && old == l) {
+            items = l
+            return
+        }
+        items = l
+        notifyDataSetChanged()
+    }
     override fun getItemCount() = items.size
     override fun onCreateViewHolder(parent: ViewGroup, t: Int): StripAdapter.VH =
         LiveCard(ctx, ctx.px(w), ctx.px(h)).let { c -> StripAdapter.VH(c.view) { ch -> c.bind(ch, editing) } }
