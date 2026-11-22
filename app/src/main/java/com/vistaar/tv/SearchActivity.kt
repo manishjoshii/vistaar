@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
+import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -16,9 +17,7 @@ import androidx.recyclerview.widget.RecyclerView
 class SearchActivity : Activity(), RemoteText {
     override fun onRemoteText(s: String) { query = s.take(40); update() }
     private lateinit var header: Header
-    private lateinit var queryText: TextView
-    private lateinit var hintText: TextView
-    private lateinit var caret: View
+    private lateinit var queryText: android.widget.EditText
     private lateinit var results: RecyclerView
     private lateinit var adapter: GridAdapter
     private lateinit var heading: TextView
@@ -32,41 +31,54 @@ class SearchActivity : Activity(), RemoteText {
         if (!Store.hasAccess) { startActivity(Intent(this, SplashActivity::class.java)); finish(); return }
         header = Header(this, SearchActivity::class.java)
 
-        queryText = txt("", 36, N.TEXT, 500).apply { maxLines = 1 }
-        hintText = txt("Channels, shows, sports", 30, N.DIM)
-        caret = View(this).apply { background = rr(N.ACCENT, px(2)) }
+        queryText = android.widget.EditText(this).apply {
+            hint = "Channels, shows, sports"
+            setHintTextColor(N.DIM)
+            setTextColor(N.TEXT)
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, px(36).toFloat())
+            background = null
+            maxLines = 1
+            inputType = android.text.InputType.TYPE_CLASS_TEXT
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+            includeFontPadding = false
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    query = s?.toString() ?: ""
+                    update()
+                }
+                override fun afterTextChanged(s: android.text.Editable?) {}
+            })
+            setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) {
+                    val imm = getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+                    imm.hideSoftInputFromWindow(windowToken, 0)
+                    true
+                } else false
+            }
+        }
         val box = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL; setPadding(px(24), 0, px(24), 0); background = rr(N.SURFACE, px(20), 0x995AA9FF.toInt(), px(2))
             addView(icon(R.drawable.ic_search, 30, N.MUTED), LinearLayout.LayoutParams(px(30), px(30)).apply { marginEnd = px(16) })
-            addView(queryText); addView(caret, LinearLayout.LayoutParams(px(3), px(40)).apply { marginStart = px(4) })
-            addView(hintText, LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(12) })
+            addView(queryText, LinearLayout.LayoutParams(-1, -2).apply { marginStart = px(4) })
         }
-        fun key(label: String?, ico: Int?, click: () -> Unit) = FrameLayout(this).apply {
-            focusSkin(px(14), N.SURFACE, 1.06f); setOnClickListener { click() }
-            if (ico != null) addView(icon(ico, 30, N.TEXT, "p"), FrameLayout.LayoutParams(px(30), px(30), Gravity.CENTER))
-            else addView(txt(label!!, if (label.length > 1) 22 else 28, N.TEXT, 500, tag = "p"), FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
-        }
-        val keys = "abcdefghijklmnopqrstuvwxyz0123456789"
-        val keyboard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; noClip()
-            keys.chunked(6).forEachIndexed { r, row ->
-                addView(LinearLayout(context).apply {
-                    noClip(); row.forEachIndexed { i, c -> addView(key(c.toString().uppercase(), null) { type(c.toString()) }, LinearLayout.LayoutParams(0, px(68), 1f).apply { if (i > 0) marginStart = px(12) }) }
-                }, LinearLayout.LayoutParams(-1, -2).apply { if (r > 0) topMargin = px(12) })
+        queryText.setOnFocusChangeListener { _, f ->
+            box.background = rr(if (f) N.TEXT else N.SURFACE, px(20), if (f) 0 else 0x995AA9FF.toInt(), if (f) 0 else px(2))
+            (box.getChildAt(0) as android.widget.ImageView).setColorFilter(if (f) N.INK else N.MUTED)
+            queryText.setTextColor(if (f) N.INK else N.TEXT)
+            queryText.setHintTextColor(if (f) N.INK2 else N.DIM)
+            if (f) {
+                val imm = getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+                imm.showSoftInput(queryText, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
             }
-            addView(LinearLayout(context).apply {
-                noClip()
-                addView(key("Space", null) { type(" ") }, LinearLayout.LayoutParams(0, px(68), 2f))
-                addView(key(null, R.drawable.ic_backspace) { delete() }, LinearLayout.LayoutParams(0, px(68), 1f).apply { marginStart = px(12) })
-                addView(key("Clear", null) { query = ""; update() }, LinearLayout.LayoutParams(0, px(68), 1f).apply { marginStart = px(12) })
-            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(12) })
         }
+
         recentRow = LinearLayout(this).apply { noClip() }
         val left = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; noClip()
             addView(box, LinearLayout.LayoutParams(-1, px(88)))
-            addView(keyboard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(24) })
-            addView(txt("RECENT", 18, N.MUTED, 500).apply { letterSpacing = 0.08f }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(28) })
+            addView(txt("RECENT", 18, N.MUTED, 500).apply { letterSpacing = 0.08f }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(40) })
             addView(recentRow, LinearLayout.LayoutParams(-1, px(60)).apply { topMargin = px(12) })
         }
         heading = txt("", 30, N.TEXT, 600)
@@ -86,9 +98,6 @@ class SearchActivity : Activity(), RemoteText {
             }, FrameLayout.LayoutParams(-1, -1).apply { setMargins(px(780), px(160), px(88), px(40)) })
             addView(header.view, header.layoutParams())
         })
-        caret.animate().alpha(0.15f).setDuration(520).withEndAction(object : Runnable {
-            override fun run() { caret.animate().alpha(if (caret.alpha < 0.5f) 1f else 0.15f).setDuration(520).withEndAction(this).start() }
-        }).start()
     }
 
     override fun onResume() {
@@ -100,8 +109,15 @@ class SearchActivity : Activity(), RemoteText {
 
     override fun onPause() { super.onPause(); Catalog.onChange = null }
 
-    private fun type(s: String) { if (query.length < 40) { query += s; update() } }
-    private fun delete() { if (query.isNotEmpty()) { query = query.dropLast(1); update() } }
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+        if (imm.isAcceptingText) {
+            imm.hideSoftInputFromWindow(currentFocus?.windowToken ?: window.decorView.windowToken, 0)
+        } else {
+            confirmExit()
+        }
+    }
 
     private fun recentQueries() = Store.prefs.getString("queries", "")!!.split("|").filter { it.isNotBlank() }
 
@@ -111,7 +127,10 @@ class SearchActivity : Activity(), RemoteText {
     }
 
     private fun update() {
-        queryText.text = query; hintText.visibility = if (query.isEmpty()) View.VISIBLE else View.GONE
+        if (queryText.text.toString() != query) {
+            queryText.setText(query)
+            queryText.setSelection(query.length)
+        }
         val playable = Catalog.playableChannels()
         val hits = if (query.isBlank()) Catalog.favourites().ifEmpty { Catalog.recents() }.ifEmpty { playable.take(9) }
                    else (playable + Catalog.freeChannels()).filter { it.name.contains(query.trim(), ignoreCase = true) || Catalog.label(it).contains(query.trim(), ignoreCase = true) }
