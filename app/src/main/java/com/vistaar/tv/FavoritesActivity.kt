@@ -11,6 +11,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.recyclerview.widget.GridLayoutManager
@@ -24,7 +25,15 @@ class FavoritesActivity : Activity() {
     private lateinit var grid: RecyclerView
     private lateinit var count: TextView
     private lateinit var empty: TextView
+    private lateinit var catRow: LinearLayout
+    private lateinit var sortLabel: TextView
+    private lateinit var editLabel: TextView
+    private lateinit var hint: TextView
     private var items: List<Channel> = emptyList()
+    private var tabNames: List<String> = emptyList()
+    private var selectedCategoryName = "All"
+    private var sortAlpha = false
+    private var editing = false
 
     private val mover by lazy {
         Mover(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, 0, { items.size }, { from, to -> move(from, to) },
@@ -37,24 +46,43 @@ class FavoritesActivity : Activity() {
         if (!Store.hasAccess) { startActivity(Intent(this, SplashActivity::class.java)); finish(); return }
         header = Header(this, FavoritesActivity::class.java)
         count = txt("", 22, N.MUTED)
-        empty = txt("No favourites yet. Hold OK on any channel to save it here.", 24, N.MUTED).apply { visibility = View.GONE }
+        hint = txt("OK to watch  ·  Hold OK for options", 18, N.DIM)
+        empty = txt("", 24, N.MUTED).apply { visibility = View.GONE }
+        sortLabel = txt("Channel order", 20, N.TEXT, 500, tag = "p")
+        editLabel = txt("Edit", 20, N.TEXT, 500, tag = "p")
         grid = RecyclerView(this).apply {
             layoutManager = GridLayoutManager(context, COLUMNS); adapter = CardAdapter(); itemAnimator = null
             noClip(); setPadding(px(12), px(8), px(12), px(60)) // side room inside the grid, so a zoomed edge card isn't cut
         }
+        fun pill(label: TextView, ico: Int?, click: () -> Unit) = LinearLayout(this).apply {
+            gravity = Gravity.CENTER; focusSkin(px(14), N.SURFACE, 1.04f); setPadding(px(22), 0, px(22), 0)
+            if (ico != null) addView(icon(ico, 20, N.TEXT, "p"), LinearLayout.LayoutParams(px(20), px(20)).apply { marginEnd = px(10) })
+            addView(label); setOnClickListener { click() }
+        }
+        val sortPill = pill(sortLabel, R.drawable.ic_channels) { sortAlpha = !sortAlpha; refresh(rebind = true) }
+        val editPill = pill(editLabel, null) { setEditing(!editing) }
         val title = LinearLayout(this).apply {
-            gravity = Gravity.BOTTOM
+            gravity = Gravity.CENTER_VERTICAL
             addView(txt("Favourites", 40, N.TEXT, 600))
-            addView(count, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = px(20); bottomMargin = px(4) })
-            addView(txt("OK to watch  ·  Hold OK for options", 18, N.DIM), LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = px(6) })
+            addView(count, LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(20) })
+            addView(hint, LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(24) })
+            addView(View(this@FavoritesActivity), LinearLayout.LayoutParams(0, 1, 1f))
+            addView(sortPill, LinearLayout.LayoutParams(-2, px(52)).apply { marginStart = px(16) })
+            addView(editPill, LinearLayout.LayoutParams(-2, px(52)).apply { marginStart = px(12) })
+        }
+        catRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; noClip() }
+        val catScroll = HorizontalScrollView(this).apply {
+            addView(catRow, FrameLayout.LayoutParams(-2, -1))
+            isHorizontalScrollBarEnabled = false; isFocusable = false; noClip()
         }
         setContentView(FrameLayout(this).apply {
             setBackgroundColor(N.BG); noClip()
-            addView(title, FrameLayout.LayoutParams(-1, -2).apply { setMargins(px(96), px(156), px(96), 0) })
-            // The wrapper clips the grid to its own bounds, so scrolled rows never run into the title.
+            addView(title, FrameLayout.LayoutParams(-1, px(64)).apply { setMargins(px(96), px(156), px(96), 0) })
+            addView(catScroll, FrameLayout.LayoutParams(-1, px(52)).apply { setMargins(px(96), px(226), px(96), 0) })
+            // The wrapper clips the grid to its own bounds, so scrolled rows never run into the tabs.
             addView(FrameLayout(context).apply { addView(grid, FrameLayout.LayoutParams(-1, -1)) },
-                FrameLayout.LayoutParams(-1, -1).apply { setMargins(px(72), px(226), px(72), 0) })
-            addView(empty, FrameLayout.LayoutParams(-2, -2).apply { setMargins(px(96), px(260), 0, 0) })
+                FrameLayout.LayoutParams(-1, -1).apply { setMargins(px(72), px(286), px(72), 0) })
+            addView(empty, FrameLayout.LayoutParams(-2, -2).apply { setMargins(px(96), px(300), 0, 0) })
             addView(header.view, header.layoutParams())
         })
     }
@@ -68,17 +96,68 @@ class FavoritesActivity : Activity() {
 
     override fun onPause() { super.onPause(); Catalog.onChange = null }
 
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() { confirmExit() }
+
+    /** The category a favourite belongs to: a Jio genre, or the free playlist's category name. */
+    private fun categoryOf(ch: Channel): String =
+        if (ch.id > 0) GENRES[ch.cat] ?: "Other"
+        else Free.catName(ch.lang).let { if (it.isBlank() || it == "Free") "Other" else it }
+
+    /** Rebuilds the tabs only when the set of categories changed, so the focused tab isn't rebound. */
+    private fun rebuildTabs(all: List<Channel>) {
+        val found = all.map { categoryOf(it) }.toSet()
+        val names = listOf("All") + found.filter { it != "Other" }.sorted() + listOfNotNull("Other".takeIf { it in found })
+        if (selectedCategoryName !in names) selectedCategoryName = "All"
+        if (names != tabNames) {
+            tabNames = names
+            catRow.removeAllViews()
+            names.forEachIndexed { i, name ->
+                val tab = LinearLayout(this).apply {
+                    gravity = Gravity.CENTER; isFocusable = true; isClickable = true
+                    setPadding(px(24), 0, px(24), 0); tag = name
+                    addView(txt(name, 20, N.MUTED, 500))
+                    setOnClickListener { if (selectedCategoryName != name) { selectedCategoryName = name; refresh(rebind = true) } }
+                    setOnFocusChangeListener { v, f -> paintTab(v as LinearLayout, f) }
+                }
+                catRow.addView(tab, LinearLayout.LayoutParams(-2, -1).apply { if (i > 0) marginStart = px(12) })
+            }
+        }
+        for (i in 0 until catRow.childCount) { // repaint in place: rebinding would drop focus
+            val v = catRow.getChildAt(i) as LinearLayout
+            paintTab(v, v.isFocused)
+        }
+    }
+
+    private fun paintTab(v: LinearLayout, focused: Boolean) {
+        val on = v.tag == selectedCategoryName
+        v.background = rr(if (focused) N.TEXT else if (on) N.SEL else Color.TRANSPARENT, px(26))
+        (v.getChildAt(0) as TextView).setTextColor(if (focused) N.INK else if (on) N.TEXT else N.MUTED)
+        v.animate().scaleX(if (focused) 1.04f else 1f).scaleY(if (focused) 1.04f else 1f).translationZ(if (focused) 24f else 0f).setStartDelay(0).setDuration(120).start()
+    }
+
+    private fun setEditing(on: Boolean) {
+        editing = on; editLabel.text = if (on) "Done" else "Edit"
+        hint.text = if (on) "OK removes the channel from Favourites  ·  Done to finish" else "OK to watch  ·  Hold OK for options"
+        grid.adapter?.notifyDataSetChanged()
+    }
+
     /** Rebinds only when the list changed (or [rebind] asks), and puts focus back on the same channel. */
     private fun refresh(rebind: Boolean = false, focusAt: Int = -1) {
         header.update()
         if (mover.on) return // the cards are being arranged by hand
-        val next = Catalog.favourites()
+        val all = Catalog.favourites()
+        rebuildTabs(all)
+        var next = if (selectedCategoryName == "All") all else all.filter { categoryOf(it) == selectedCategoryName }
+        if (sortAlpha) next = next.sortedBy { Catalog.label(it).lowercase() }
         val changed = next.map { it.id } != items.map { it.id }
         val focused = grid.focusedChild?.let { grid.getChildAdapterPosition(it) } ?: -1
         val focusedId = items.getOrNull(focused)?.id
         val firstFill = items.isEmpty() && next.isNotEmpty()
         items = next
         count.text = if (items.isEmpty()) "" else "${items.size} channel${if (items.size == 1) "" else "s"}"
+        empty.text = if (selectedCategoryName == "All") "No favourites yet. Hold OK on any channel to save it here."
+            else "No favourites in $selectedCategoryName yet."
         empty.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
         if (!changed && !rebind) return
         grid.adapter?.notifyDataSetChanged()
@@ -104,7 +183,14 @@ class FavoritesActivity : Activity() {
 
     private fun play(ch: Channel) { startActivity(Intent(this, PlayerActivity::class.java).putExtra("id", ch.id).putExtra("ids", items.map { it.id }.toLongArray())) }
 
-    /** The hold-OK menu for one card. */
+    private fun remove(pos: Int) {
+        val ch = items.getOrNull(pos) ?: return
+        Catalog.toggleFav(ch.id)
+        refresh(focusAt = pos)
+        if (items.isEmpty() && editing) setEditing(false)
+    }
+
+    /** The hold-OK menu for one card. Moving is offered only in the saved channel order, since a filtered or A-Z grid has no single order to save. */
     private fun options(pos: Int) {
         val ch = items.getOrNull(pos) ?: return
         val d = Dialog(this)
@@ -115,10 +201,10 @@ class FavoritesActivity : Activity() {
             addView(txt(label, 24, color ?: N.TEXT, 600, tag = if (color == null) "p" else null))
             setOnClickListener { d.dismiss(); act() }
         }
-        val rows = listOf(
-            option("Move") { mover.begin(this, pos, held = false) },
+        val rows = listOfNotNull(
+            if (selectedCategoryName == "All" && !sortAlpha) option("Move") { mover.begin(this, pos, held = false) } else null,
             option("Rename") { startActivity(Intent(this, RenameActivity::class.java).putExtra("id", ch.id)) },
-            option("Remove from favourites", 0xFFFF6B6B.toInt()) { Catalog.toggleFav(ch.id); refresh(focusAt = pos) },
+            option("Remove from favourites", 0xFFFF6B6B.toInt()) { remove(pos) },
         )
         d.setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; background = rr(N.SURFACE, px(24), 0x1AFFFFFF, px(1)); noClip()
@@ -167,7 +253,7 @@ class FavoritesActivity : Activity() {
             h.logo.bind(ch); h.name.text = Catalog.label(ch)
             h.itemView.contentDescription = h.name.text
             if (mover.on && p == mover.cur) h.itemView.post { mover.lift() }
-            h.itemView.setOnClickListener { if (!mover.on) play(ch) }
+            h.itemView.setOnClickListener { if (!mover.on) { if (editing) remove(h.bindingAdapterPosition) else play(ch) } }
             h.itemView.setOnLongClickListener { if (!mover.on) options(h.bindingAdapterPosition); true }
             h.itemView.setOnKeyListener { _, code, e -> mover.key(h.bindingAdapterPosition, code, e) }
         }
