@@ -150,6 +150,9 @@ class LiveTvActivity : Activity() {
         if (req == REQ_PLAY) data?.getLongExtra("id", -1)?.let { if (it >= 0) chList.focusPosition(channels.indexOfFirst { c -> c.id == it }) }
     }
 
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() { confirmExit() }
+
     private fun refresh() {
         header.update()
         val playable = Catalog.playableChannels()
