@@ -169,7 +169,7 @@ class GuideActivity : Activity() {
     // ---------------------------------------------------------------- data
 
     @Deprecated("Deprecated in Java")
-    override fun onBackPressed() { confirmExit() }
+    override fun onBackPressed() { handleBackToStartOrExit() }
 
     private fun refresh() {
         val l = Catalog.playableChannels()

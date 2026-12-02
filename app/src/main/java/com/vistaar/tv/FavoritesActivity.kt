@@ -98,7 +98,7 @@ class FavoritesActivity : Activity() {
     override fun onPause() { super.onPause(); Catalog.onChange = null }
 
     @Deprecated("Deprecated in Java")
-    override fun onBackPressed() { confirmExit() }
+    override fun onBackPressed() { handleBackToStartOrExit() }
 
     /** The category a favourite belongs to: a Jio genre, or the free playlist's category name. */
     private fun categoryOf(ch: Channel): String =

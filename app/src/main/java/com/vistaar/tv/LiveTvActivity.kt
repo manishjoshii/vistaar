@@ -151,7 +151,7 @@ class LiveTvActivity : Activity() {
     }
 
     @Deprecated("Deprecated in Java")
-    override fun onBackPressed() { confirmExit() }
+    override fun onBackPressed() { handleBackToStartOrExit() }
 
     private fun refresh() {
         header.update()
