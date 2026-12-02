@@ -7,6 +7,8 @@ import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.media.MediaScannerConnection
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -113,59 +115,99 @@ class SettingsActivity : Activity() {
         }
     }
 
+    private fun applyBackupJson(text: String) {
+        val json = JSONObject(text)
+        val favs = json.optString("favs", "")
+        Store.prefs.edit().putString("favs", favs).apply()
+        if (json.has("playlistUrl")) {
+            Store.playlistUrl = json.optString("playlistUrl")
+        }
+        Catalog.reset()
+        Toast.makeText(this, "Imported favorites successfully", Toast.LENGTH_LONG).show()
+        render()
+    }
+
+    private fun readFromMediaStore(contentUri: Uri): String? {
+        try {
+            val resolver = contentResolver
+            val projection = arrayOf(MediaStore.MediaColumns._ID)
+            val selection = "${MediaStore.MediaColumns.DISPLAY_NAME}=?"
+            val selectionArgs = arrayOf("vistaar_backup.json")
+            resolver.query(contentUri, projection, selection, selectionArgs, "${MediaStore.MediaColumns._ID} DESC")?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID))
+                    val itemUri = ContentUris.withAppendedId(contentUri, id)
+                    resolver.openInputStream(itemUri)?.use { input ->
+                        return input.bufferedReader().readText()
+                    }
+                }
+            }
+        } catch (_: Exception) {}
+        return null
+    }
+
     private fun importSettings() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q && checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE, Manifest.permission.READ_EXTERNAL_STORAGE), 102)
             return
         }
         try {
+            val pubDownload = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "vistaar_backup.json")
+            if (pubDownload.exists()) {
+                try {
+                    MediaScannerConnection.scanFile(this, arrayOf(pubDownload.absolutePath), null, null)
+                } catch (_: Exception) {}
+            }
+
             var loadedText: String? = null
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val resolver = contentResolver
-                val uri = MediaStore.Downloads.EXTERNAL_CONTENT_URI
-                val projection = arrayOf(MediaStore.MediaColumns._ID)
-                val selection = "${MediaStore.MediaColumns.DISPLAY_NAME}=?"
-                val selectionArgs = arrayOf("vistaar_backup.json")
-                resolver.query(uri, projection, selection, selectionArgs, null)?.use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        val id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID))
-                        val itemUri = ContentUris.withAppendedId(uri, id)
-                        resolver.openInputStream(itemUri)?.use { input ->
-                            loadedText = input.bufferedReader().readText()
-                        }
-                    }
-                }
+            val candidates = listOfNotNull(
+                File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "vistaar_backup.json"),
+                pubDownload
+            )
+            val fileToRead = candidates.firstOrNull { it.exists() && it.canRead() }
+            if (fileToRead != null) {
+                try { loadedText = fileToRead.readText() } catch (_: Exception) {}
             }
 
-            if (loadedText == null) {
-                val candidates = listOfNotNull(
-                    File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "vistaar_backup.json"),
-                    File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "vistaar_backup.json")
-                )
-                val file = candidates.firstOrNull { it.exists() && it.canRead() }
-                if (file != null) {
-                    loadedText = file.readText()
-                }
+            if (loadedText == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                loadedText = readFromMediaStore(MediaStore.Downloads.EXTERNAL_CONTENT_URI)
             }
 
-            val text = loadedText
-            if (text == null) {
-                Toast.makeText(this, "No vistaar_backup.json found in Downloads folder", Toast.LENGTH_LONG).show()
+            if (loadedText == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                loadedText = readFromMediaStore(MediaStore.Files.getContentUri("external"))
+            }
+
+            if (loadedText != null) {
+                applyBackupJson(loadedText)
                 return
             }
 
-            val json = JSONObject(text)
-            val favs = json.optString("favs", "")
-            Store.prefs.edit().putString("favs", favs).apply()
-            if (json.has("playlistUrl")) {
-                Store.playlistUrl = json.optString("playlistUrl")
+            try {
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                }
+                startActivityForResult(intent, 103)
+                Toast.makeText(this, "Please select vistaar_backup.json", Toast.LENGTH_SHORT).show()
+            } catch (_: Exception) {
+                Toast.makeText(this, "No vistaar_backup.json found in Downloads folder", Toast.LENGTH_LONG).show()
             }
-            Catalog.reset()
-            Toast.makeText(this, "Imported favorites successfully", Toast.LENGTH_LONG).show()
-            render()
         } catch (e: Exception) {
             Toast.makeText(this, "Failed to import: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 103 && resultCode == RESULT_OK && data?.data != null) {
+            try {
+                contentResolver.openInputStream(data.data!!)?.use { input ->
+                    applyBackupJson(input.bufferedReader().readText())
+                }
+            } catch (e: Exception) {
+                Toast.makeText(this, "Failed to import file: ${e.message}", Toast.LENGTH_LONG).show()
+            }
         }
     }
 
