@@ -1,15 +1,24 @@
 package com.vistaar.tv
 
+import android.Manifest
 import android.app.Activity
+import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.Toast
+import org.json.JSONObject
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Locale
 
@@ -57,42 +66,106 @@ class SettingsActivity : Activity() {
     }
 
     private fun exportSettings() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE, android.Manifest.permission.READ_EXTERNAL_STORAGE), 101)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE, Manifest.permission.READ_EXTERNAL_STORAGE), 101)
             return
         }
         try {
             val favs = Store.prefs.getString("favs", "") ?: ""
-            val json = "{\"favs\":\"$favs\"}"
-            val downloads = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)
-            downloads.mkdirs()
-            val file = java.io.File(downloads, "vistaar_backup.json")
-            file.writeText(json)
-            android.widget.Toast.makeText(this, "Exported to Downloads/vistaar_backup.json", android.widget.Toast.LENGTH_LONG).show()
+            val json = JSONObject().apply {
+                put("favs", favs)
+                put("playlistUrl", Store.playlistUrl)
+            }.toString(2)
+
+            var savedPath = ""
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val resolver = contentResolver
+                val contentValues = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, "vistaar_backup.json")
+                    put(MediaStore.MediaColumns.MIME_TYPE, "application/json")
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                }
+                val uri = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+                try {
+                    resolver.delete(uri, "${MediaStore.MediaColumns.DISPLAY_NAME}=?", arrayOf("vistaar_backup.json"))
+                } catch (_: Exception) {}
+                val itemUri = resolver.insert(uri, contentValues)
+                if (itemUri != null) {
+                    resolver.openOutputStream(itemUri)?.use { out ->
+                        out.write(json.toByteArray(Charsets.UTF_8))
+                    }
+                    savedPath = "Downloads/vistaar_backup.json"
+                }
+            }
+
+            if (savedPath.isEmpty()) {
+                val dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+                    ?: Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                dir.mkdirs()
+                val file = File(dir, "vistaar_backup.json")
+                file.writeText(json)
+                savedPath = file.name
+            }
+
+            Toast.makeText(this, "Exported settings to $savedPath", Toast.LENGTH_LONG).show()
         } catch (e: Exception) {
-            android.widget.Toast.makeText(this, "Failed to export: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Failed to export: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }
 
     private fun importSettings() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE, android.Manifest.permission.READ_EXTERNAL_STORAGE), 102)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q && checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE, Manifest.permission.READ_EXTERNAL_STORAGE), 102)
             return
         }
         try {
-            val downloads = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)
-            val file = java.io.File(downloads, "vistaar_backup.json")
-            if (!file.exists()) {
-                android.widget.Toast.makeText(this, "No backup found in Downloads folder", android.widget.Toast.LENGTH_LONG).show()
+            var loadedText: String? = null
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val resolver = contentResolver
+                val uri = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+                val projection = arrayOf(MediaStore.MediaColumns._ID)
+                val selection = "${MediaStore.MediaColumns.DISPLAY_NAME}=?"
+                val selectionArgs = arrayOf("vistaar_backup.json")
+                resolver.query(uri, projection, selection, selectionArgs, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID))
+                        val itemUri = ContentUris.withAppendedId(uri, id)
+                        resolver.openInputStream(itemUri)?.use { input ->
+                            loadedText = input.bufferedReader().readText()
+                        }
+                    }
+                }
+            }
+
+            if (loadedText == null) {
+                val candidates = listOfNotNull(
+                    File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "vistaar_backup.json"),
+                    File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "vistaar_backup.json")
+                )
+                val file = candidates.firstOrNull { it.exists() && it.canRead() }
+                if (file != null) {
+                    loadedText = file.readText()
+                }
+            }
+
+            val text = loadedText
+            if (text == null) {
+                Toast.makeText(this, "No vistaar_backup.json found in Downloads folder", Toast.LENGTH_LONG).show()
                 return
             }
-            val json = file.readText()
-            val favs = org.json.JSONObject(json).optString("favs", "")
+
+            val json = JSONObject(text)
+            val favs = json.optString("favs", "")
             Store.prefs.edit().putString("favs", favs).apply()
+            if (json.has("playlistUrl")) {
+                Store.playlistUrl = json.optString("playlistUrl")
+            }
             Catalog.reset()
-            android.widget.Toast.makeText(this, "Imported favorites successfully", android.widget.Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Imported favorites successfully", Toast.LENGTH_LONG).show()
+            render()
         } catch (e: Exception) {
-            android.widget.Toast.makeText(this, "Failed to import: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Failed to import: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }
 

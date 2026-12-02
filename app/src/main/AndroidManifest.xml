@@ -10,6 +10,7 @@
     <application
         android:allowBackup="false"
         android:usesCleartextTraffic="true"
+        android:requestLegacyExternalStorage="true"
         android:icon="@mipmap/ic_launcher"
         android:banner="@drawable/banner"
         android:name=".App"
@@ -34,10 +35,6 @@
             android:name=".HomeActivity"
             android:exported="false"
             android:windowSoftInputMode="stateHidden|adjustPan" />
-        <activity
-            android:name=".LoginActivity"
-            android:exported="false"
-            android:windowSoftInputMode="adjustPan" />
         <activity android:name=".LiveTvActivity" android:exported="false" />
         <activity android:name=".FreeTvActivity" android:exported="false" />
         <activity android:name=".HdTvActivity" android:exported="false" />
