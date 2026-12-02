@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -226,36 +227,51 @@ class FavoritesActivity : Activity() {
         d.show(); rows.first().requestFocus()
     }
 
-    private class CardHolder(view: View, val logo: LogoBox, val name: TextView) : RecyclerView.ViewHolder(view)
+    private class CardHolder(view: View, val logo: LogoBox, val name: TextView, val sub: TextView) : RecyclerView.ViewHolder(view)
 
     private inner class CardAdapter : RecyclerView.Adapter<CardHolder>() {
         override fun getItemCount() = items.size
 
         override fun onCreateViewHolder(parent: ViewGroup, t: Int): CardHolder {
             val c = this@FavoritesActivity
-            val logo = LogoBox(c, 176, 0, Color.TRANSPARENT)
-            val name = c.txt("", 22, N.TEXT, 600).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; gravity = Gravity.CENTER_HORIZONTAL }
+            val logo = LogoBox(c, 160, 0, Color.TRANSPARENT)
+            val name = c.txt("", 22, N.TEXT, 600).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END; gravity = Gravity.CENTER_HORIZONTAL }
+            val sub = c.txt("", 18, N.MUTED).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END; gravity = Gravity.CENTER_HORIZONTAL }
             val card = LinearLayout(c).apply {
                 orientation = LinearLayout.VERTICAL; background = rr(0xFF232935.toInt(), px(18), N.HAIR, px(1))
-                addView(logo, LinearLayout.LayoutParams(-1, px(176)))
-                addView(name, LinearLayout.LayoutParams(-1, -2).apply { setMargins(px(14), 0, px(14), px(18)) })
+                addView(logo, LinearLayout.LayoutParams(-1, px(160)))
+                addView(name, LinearLayout.LayoutParams(-1, -2).apply { setMargins(px(12), 0, px(12), px(2)) })
+                addView(sub, LinearLayout.LayoutParams(-1, -2).apply { setMargins(px(12), 0, px(12), px(14)) })
             }
             val view = FrameLayout(c).apply {
                 val pad = px(8); setPadding(pad, pad, pad, pad); noClip(); ringOnFocus(c, px(18), 1.06f)
                 addView(card, FrameLayout.LayoutParams(-1, -2))
                 layoutParams = RecyclerView.LayoutParams(-1, -2).apply { setMargins(px(4), px(4), px(4), px(8)) }
             }
-            return CardHolder(view, logo, name)
+            return CardHolder(view, logo, name, sub)
         }
 
         override fun onBindViewHolder(h: CardHolder, p: Int) {
             val ch = items[p]
-            h.logo.bind(ch); h.name.text = Catalog.label(ch)
+            h.logo.bind(ch)
+            h.name.text = Catalog.label(ch)
+            h.sub.text = langName(ch.lang) + if (ch.hd) " · HD" else ""
             h.itemView.contentDescription = h.name.text
             if (mover.on && p == mover.cur) h.itemView.post { mover.lift() }
             h.itemView.setOnClickListener { if (!mover.on) { if (editing) remove(h.bindingAdapterPosition) else play(ch) } }
             h.itemView.setOnLongClickListener { if (!mover.on) options(h.bindingAdapterPosition); true }
             h.itemView.setOnKeyListener { _, code, e -> mover.key(h.bindingAdapterPosition, code, e) }
+
+            val chId = ch.id
+            h.itemView.tag = chId
+            Epg.load(chId) { list ->
+                if (h.itemView.tag == chId) {
+                    Epg.now(list)?.let { prog ->
+                        h.name.text = prog.title
+                        h.sub.text = Catalog.label(ch)
+                    }
+                }
+            }
         }
     }
 }
