@@ -142,7 +142,7 @@ class LiveTvActivity : Activity() {
     override fun onPause() { super.onPause(); Catalog.onChange = null; pp.release() }
 
     @Deprecated("Deprecated in Java")
-    override fun onBackPressed() { confirmExit() }
+    override fun onBackPressed() { handleBackToStartOrExit() }
 
     private fun play(ch: Channel) { startActivity(Intent(this, PlayerActivity::class.java).putExtra("id", ch.id).putExtra("ids", channels.map { it.id }.toLongArray())) }
 

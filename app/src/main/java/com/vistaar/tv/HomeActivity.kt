@@ -171,7 +171,7 @@ class HomeActivity : Activity() {
     override fun onNewIntent(i: Intent?) { super.onNewIntent(i); scroll.scrollTo(0, 0); watchBtn.requestFocus() }
 
     @Deprecated("Deprecated in Java")
-    override fun onBackPressed() { if (scroll.scrollY > 0) { scroll.smoothScrollTo(0, 0); watchBtn.requestFocus() } else confirmExit() }
+    override fun onBackPressed() { if (scroll.scrollY > 0) { scroll.smoothScrollTo(0, 0); watchBtn.requestFocus() } else handleBackToStartOrExit() }
 
     private fun goLogin() { startActivity(Intent(this, SplashActivity::class.java)); finish() }
 

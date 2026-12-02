@@ -263,8 +263,8 @@ class SettingsActivity : Activity() {
         val back = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL; focusSkin(px(26), N.SURFACE, 1.04f); setPadding(px(16), 0, px(22), 0)
             addView(icon(R.drawable.ic_left, 20, N.TEXT2, "p"), LinearLayout.LayoutParams(px(20), px(20)))
-            addView(txt("Home", 20, N.TEXT2, 500, tag = "p"), LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(8) })
-            setOnClickListener { goTo(HomeActivity::class.java) }
+            addView(txt(startTab().first, 20, N.TEXT2, 500, tag = "p"), LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(8) })
+            setOnClickListener { goTo(startTab().second) }
         }
         navBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; noClip() }
         title = txt("", 36, N.TEXT, 600); intro = txt("", 22, N.MUTED).apply { setLineSpacing(0f, 1.25f) }
@@ -292,6 +292,9 @@ class SettingsActivity : Activity() {
 
     override fun onResume() { super.onResume(); if (Store.hasAccess) { Catalog.onChange = { render() }; Catalog.start(false); render() } }
     override fun onPause() { super.onPause(); Catalog.onChange = null }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() { goTo(startTab().second) }
 
     /** Left from a row goes back to the category it belongs to, not to whichever category sits level with the row. */
     override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent): Boolean {

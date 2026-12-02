@@ -421,6 +421,16 @@ internal fun Activity.goTo(cls: Class<*>) {
     if (this !is HomeActivity) finish()
 }
 
+/** If on the designated startup tab, shows exit prompt; otherwise navigates back to the startup tab. */
+internal fun Activity.handleBackToStartOrExit() {
+    val targetCls = startTab().second
+    if (this::class.java == targetCls) {
+        confirmExit()
+    } else {
+        goTo(targetCls)
+    }
+}
+
 /** The header tabs this viewer has, in their saved order. Free-only mode has no Jio channels or guide. */
 internal fun navTabs(): List<Pair<String, Class<out Activity>>> {
     val jio = Store.loggedIn
