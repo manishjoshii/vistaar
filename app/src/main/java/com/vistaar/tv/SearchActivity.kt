@@ -13,9 +13,12 @@ import android.widget.TextView
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 
-/** Search with the design's on-screen keyboard (works with a plain remote, no system keyboard needed). */
+/** Search with the system keyboard (d-pad and a phone remote both type into it). */
 class SearchActivity : Activity(), RemoteText {
-    override fun onRemoteText(s: String) { query = s.take(40); update() }
+    override fun onRemoteText(s: String) {
+        if (!::queryText.isInitialized) { query = s.take(40); return }
+        queryText.setText(s.take(40)); queryText.setSelection(queryText.text.length) // the text watcher updates the results
+    }
     private lateinit var header: Header
     private lateinit var queryText: android.widget.EditText
     private lateinit var results: RecyclerView
